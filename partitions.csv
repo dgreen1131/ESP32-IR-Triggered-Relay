@@ -1,0 +1,14 @@
+# IR Trigger partition table: shared by the ESP32-WROOM-32E and ESP32-S3-WROOM-1 builds.
+#
+# Fits in 4 MB, so it works on every module size (S3-WROOM-1 N4, N8 and N16 too).
+# Two app slots (app0/app1) are needed for wireless firmware updates.
+# devcfg holds the device name written by the web flasher. Its offset must
+# match DEVCFG_OFFSET in web/index.html (0x390000) and its subtype (0x99)
+# must match loadDeviceName() in src/main.cpp.
+#
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+otadata,  data, ota,     0xe000,   0x2000
+app0,     app,  ota_0,   0x10000,  0x1C0000
+app1,     app,  ota_1,   0x1D0000, 0x1C0000
+devcfg,   data, 0x99,    0x390000, 0x1000

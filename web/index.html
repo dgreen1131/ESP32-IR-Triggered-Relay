@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>::Light Up Toys IR Target Flasher</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.1.1/dist/web/install-button.js?module"></script>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; background:#111; color:#eee; max-width:520px; margin:0 auto; padding:24px 16px; line-height:1.5; }
+  h1 { font-size:1.4rem; }
+  .card { border:1px solid #333; border-radius:10px; padding:16px; margin:16px 0; }
+  label { display:block; margin-bottom:6px; color:#bbb; font-size:.95rem; }
+  input[type=text] { width:100%; box-sizing:border-box; background:#1b1b1b; color:#eee; border:1px solid #444; border-radius:6px; padding:10px; font-size:1rem; }
+  .btn { background:#2d6cdf; color:#fff; border:0; border-radius:8px; padding:14px 22px; font-size:1.05rem; cursor:pointer; }
+  ol { padding-left:20px; }
+  .warn { color:#fb4; }
+  table { border-collapse:collapse; width:100%; font-size:.9rem; }
+  th, td { text-align:left; padding:4px 6px; border-bottom:1px solid #2a2a2a; }
+  th { color:#bbb; font-weight:normal; }
+  #nameerr { min-height:1.4em; font-size:.9rem; margin:6px 0 10px; }
+  small, .muted { color:#888; }
+  code { background:#1b1b1b; padding:1px 5px; border-radius:4px; }
+  a { color:#8ab4ff; }
+</style>
+</head>
+<body>
+<h1>IR Target Flasher</h1>
+<p class="muted">Flash the IR Target firmware over USB, straight from your browser. Works with the <b>ESP32-WROOM-32E</b> and the <b>ESP32-S3-WROOM-1</b>; the board type is detected automatically when you connect.</p>
+
+<div class="card">
+  <label for="devname">Device name (this becomes the Wi-Fi network name)</label>
+  <input id="devname" type="text" maxlength="32" value="IR-Trigger" autocomplete="off" spellcheck="false">
+  <div id="nameerr" class="warn"></div>
+  <esp-web-install-button id="installer" style="display:none">
+    <button slot="activate" class="btn">Connect and install</button>
+    <span slot="unsupported" class="warn">This browser can't flash devices. Use Chrome, Edge or Opera on a desktop or Android.</span>
+    <span slot="not-allowed" class="warn">Web Serial needs HTTPS. Open this page over https://</span>
+  </esp-web-install-button>
+  <small>The name is written every time you flash, so check it before you install. Up to 32 characters.</small>
+</div>
+
+<div class="card">
+  <ol>
+    <li>Plug the board into your computer with a data-capable USB cable. On an ESP32-S3 DevKitC with two USB ports, either port works (the one marked <b>UART</b> is usually the most reliable).</li>
+    <li>Enter the device name, click <b>Connect and install</b> and pick the board's serial port.</li>
+    <li>Leave <b>Erase device</b> unchecked for device updates. Erasing also wipes the saved settings, a changed Wi-Fi password (back to the default) and the statistics counts, including the all-time count.</li>
+    <li>If it fails to connect, hold the <b>BOOT</b> button while the connection starts, then release it. On an ESP32-S3 plugged into the <b>USB</b> port, press <b>RESET</b> once flashing finishes if it doesn't restart by itself.</li>
+    <li>When it finishes, join the Wi-Fi network named after your device. The default password is <code>IRtrigger@1!</code> and it can be changed on the settings page. Then open <code>192.168.4.1</code>.</li>
+  </ol>
+</div>
+<div class="card">
+  <b>Wiring</b>
+  <table>
+    <tr><th>Connects to</th><th>ESP32-WROOM-32E</th><th>ESP32-S3-WROOM-1</th></tr>
+    <tr><td>IR receiver OUT</td><td>GPIO 27</td><td>GPIO 4</td></tr>
+    <tr><td>Relay module IN</td><td>GPIO 26</td><td>GPIO 5</td></tr>
+    <tr><td>NeoPixel ring DIN (~330 &Omega;)</td><td>GPIO 25</td><td>GPIO 6</td></tr>
+    <tr><td>DS3231 SDA</td><td>GPIO 21</td><td>GPIO 8</td></tr>
+    <tr><td>DS3231 SCL</td><td>GPIO 22</td><td>GPIO 9</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <b>Already flashed?</b> Update from the device's settings page (Firmware update) with the <code>firmware.bin</code> for that board:
+  <ul>
+    <li><a href="firmware/esp32/firmware.bin" download="ir-trigger-esp32-firmware.bin">ESP32-WROOM-32E firmware.bin</a></li>
+    <li><a href="firmware/esp32s3/firmware.bin" download="ir-trigger-esp32s3-firmware.bin">ESP32-S3-WROOM-1 firmware.bin</a></li>
+  </ul>
+  <small>The settings page shows which board it's running on, and it refuses a file built for the other chip.</small>
+</div>
+<p><small>Uses ESP Web Tools; flashing happens locally in your browser over Web Serial.</small></p>
+
+<script>
+(function () {
+  var DEVCFG_OFFSET = 0x390000;                       // devcfg partition (see partitions.csv)
+  var BASE = new URL('.', location.href).href;
+  var installer = document.getElementById('installer');
+  var input = document.getElementById('devname');
+  var errEl = document.getElementById('nameerr');
+  var template = null;
+  var seq = 0;
+
+  try { var saved = localStorage.getItem('devname'); if (saved) input.value = saved; } catch (e) {}
+
+  function nameError(s) {
+    if (s.length < 1) return 'Enter a device name.';
+    if (s.length > 32) return 'Maximum 32 characters.';
+    if (!/^[\x20-\x7E]+$/.test(s)) return 'Use plain letters, numbers and symbols only.';
+    if (s !== s.trim()) return 'No spaces at the start or end.';
+    return '';
+  }
+
+  // "IRCF", version 1, name length, name bytes, padded with 0xFF to one flash sector.
+  function buildCfg(name) {
+    var b = new Uint8Array(4096);
+    b.fill(0xFF);
+    b[0] = 0x49; b[1] = 0x52; b[2] = 0x43; b[3] = 0x46; b[4] = 1; b[5] = name.length;
+    for (var i = 0; i < name.length; i++) b[6 + i] = name.charCodeAt(i);
+    return b;
+  }
+
+  async function update() {
+    var mine = ++seq;
+    var name = input.value;
+    var err = nameError(name);
+    errEl.textContent = err;
+    if (err) { installer.style.display = 'none'; return; }
+    try {
+      if (!template) {
+        template = await (await fetch('manifest.json', { cache: 'no-store' })).json();
+      }
+      if (mine !== seq) return;
+      var m = JSON.parse(JSON.stringify(template));
+      var cfgUrl = URL.createObjectURL(new Blob([buildCfg(name)], { type: 'application/octet-stream' }));
+      m.builds.forEach(function (b) {
+        b.parts = b.parts.map(function (p) { return { path: new URL(p.path, BASE).href, offset: p.offset }; });
+        b.parts.push({ path: cfgUrl, offset: DEVCFG_OFFSET });
+      });
+      var manUrl = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/json' }));
+      installer.setAttribute('manifest', manUrl);
+      installer.style.display = '';
+      try { localStorage.setItem('devname', name); } catch (e) {}
+    } catch (e) {
+      errEl.textContent = 'Could not load the firmware manifest.';
+      installer.style.display = 'none';
+    }
+  }
+
+  input.addEventListener('input', update);
+  update();
+})();
+</script>
+</body>
+</html>
