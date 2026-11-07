@@ -874,32 +874,66 @@ void recordTrigger() {
 //  Page sections: Statistics, Relay, LEDs, IR Mode, Schedule, Wi-Fi, Date and
 //  time, Backup and restore, Firmware update. Live values (counts, last IR
 //  code, device time) refresh every second from /status.
+//
+//  Look: dark blue page with light blue accents. All colors are the CSS
+//  variables at the top of the <style> block. The Save and Test trigger
+//  buttons live in a bar (.actions) that stays at the bottom of the screen.
 // ============================================================================
 static const char PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08162b">
 <title>IR Trigger Setup</title>
 <style>
+/* ---- Colors: dark blue background, light blue accents. Change them all here. ---- */
+:root{
+  color-scheme:dark;
+  --bg:#08162b;          /* page background */
+  --panel:#0f2442;       /* section boxes */
+  --field:#0a1b34;       /* inputs and time wheels */
+  --line:#24507f;        /* borders */
+  --line-soft:#1a3a63;   /* faint dividers */
+  --text:#e8f3ff;
+  --muted:#8fb4dc;       /* labels and hints */
+  --accent:#58b0ff;      /* light blue: highlights, chart bars, picker band */
+  --accent-soft:#a9d6ff; /* titles and links */
+  --btn:#2f86e8;         /* main buttons */
+  --btn-alt:#1b3b63;     /* secondary buttons */
+  --ok:#7fe3ff;          /* success and live readouts */
+  --warn:#ffc15e;        /* notes that need attention */
+}
+
 /* ---- Page and form controls ---- */
-:root{color-scheme:dark}
-body{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:480px;margin:0 auto;padding:16px}
-h1{font-size:1.3rem}
-fieldset{border:1px solid #333;border-radius:8px;margin:14px 0;padding:12px}
-legend{color:#8ab4ff;padding:0 6px}
-label{display:block;margin:10px 0 4px;font-size:.9rem;color:#bbb}
-input[type=number],input[type=date],input[type=password],select{width:100%;box-sizing:border-box;background:#1b1b1b;color:#eee;border:1px solid #444;border-radius:6px;padding:8px;font-size:1rem}
-input[type=range]{width:100%}
-input[type=file]{width:100%;color:#bbb}
-button{background:#2d6cdf;color:#fff;border:0;border-radius:8px;padding:12px 18px;font-size:1rem;margin:4px 8px 4px 0}
-button.alt{background:#444}
-small{color:#888}
-a.lnk{color:#8ab4ff}
-.ok{color:#7f7;margin:8px 0;min-height:1.2em}
-.note{color:#fb4;font-size:.85rem;margin:6px 0}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);max-width:480px;margin:0 auto;padding:16px 16px 0}
+h1{font-size:1.3rem;color:var(--accent-soft)}
+fieldset{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:14px 0;padding:12px}
+legend{color:var(--accent-soft);padding:0 6px}
+label{display:block;margin:10px 0 4px;font-size:.9rem;color:var(--muted)}
+input[type=number],input[type=date],input[type=password],select{width:100%;box-sizing:border-box;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:1rem}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+input[type=checkbox]{accent-color:var(--accent)}
+input[type=file]{width:100%;color:var(--muted)}
+input[type=file]::file-selector-button{background:var(--btn-alt);color:var(--accent-soft);border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin-right:8px}
+button{background:var(--btn);color:#fff;border:0;border-radius:8px;padding:12px 18px;font-size:1rem;margin:4px 8px 4px 0}
+button.alt{background:var(--btn-alt);color:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--line)}
+small{color:var(--muted)}
+a.lnk{color:var(--accent-soft)}
+.ok{color:var(--ok)}
+.note{color:var(--warn);font-size:.85rem;margin:6px 0}
 .chk{display:flex;align-items:center;gap:8px}
+.center{text-align:center}
+.center button{margin:8px 0 4px}
+.hint{display:block}
+
+/* ---- Save and Test trigger bar: stays at the bottom of the screen while you scroll ---- */
+.actions{position:sticky;bottom:0;z-index:10;display:flex;flex-wrap:wrap;gap:8px;margin:14px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(8,22,43,.94);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1px solid var(--line)}
+.actions button{flex:1;margin:0}
+.actions .ok{flex:0 0 100%;font-size:.9rem}
+.actions .ok:empty{display:none}
 
 /* ---- Round color swatches ---- */
-input[type=color]{-webkit-appearance:none;appearance:none;width:48px;height:48px;border:2px solid #555;border-radius:50%;padding:0;background:none;overflow:hidden;cursor:pointer}
+input[type=color]{-webkit-appearance:none;appearance:none;width:48px;height:48px;border:2px solid var(--line);border-radius:50%;padding:0;background:none;overflow:hidden;cursor:pointer}
 input[type=color]::-webkit-color-swatch-wrapper{padding:0}
 input[type=color]::-webkit-color-swatch{border:none;border-radius:50%}
 input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
@@ -909,28 +943,29 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 
 /* ---- Schedule day buttons ---- */
 .days{display:flex;gap:6px;margin:8px 0}
-.chip{flex:1;padding:10px 0;margin:0;border-radius:8px;background:#2a2a2a;color:#ddd;font-size:.85rem;border:1px solid #444}
-.chip.sel{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
+.chip{flex:1;padding:10px 0;margin:0;border-radius:8px;background:var(--field);color:var(--muted);font-size:.85rem;border:1px solid var(--line)}
+.chip.sel{background:var(--btn);color:#fff;border-color:var(--accent)}
 .chip.offd{opacity:.45;text-decoration:line-through}
 
 /* ---- Statistics and chart ---- */
-.stat{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #222}
+.stat{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line-soft)}
 .stat b{color:#fff}
-#st{font-family:monospace;font-size:.85rem;color:#9f9;margin-top:4px}
+#st{font-family:monospace;font-size:.85rem;color:var(--ok);margin-top:4px}
 #hist svg{width:100%;height:auto;display:block}
-.bar{fill:#2d6cdf}
+#hist line{stroke:var(--line)}
+#hist text{fill:var(--muted)}
+.bar{fill:var(--accent)}
 
 /* ---- Scroll-wheel time picker (row height 36px must match IH in the script) ---- */
 .wheel{display:flex;gap:8px;justify-content:center}
 .wc{position:relative;width:64px;height:108px}
-.col{height:108px;overflow-y:scroll;scroll-snap-type:y mandatory;text-align:center;scrollbar-width:none;background:#1b1b1b;border-radius:8px}
+.col{height:108px;overflow-y:scroll;scroll-snap-type:y mandatory;text-align:center;scrollbar-width:none;background:var(--field);border-radius:8px}
 .col::-webkit-scrollbar{display:none}
 .it{height:36px;line-height:36px;scroll-snap-align:center;font-size:1.1rem}
 .pad{height:36px}
-.band{position:absolute;left:0;right:0;top:36px;height:36px;border-top:1px solid #2d6cdf;border-bottom:1px solid #2d6cdf;pointer-events:none}
+.band{position:absolute;left:0;right:0;top:36px;height:36px;border-top:1px solid var(--accent);border-bottom:1px solid var(--accent);pointer-events:none}
 </style></head><body>
 <h1>IR Trigger Setup</h1>
-<div id="ok" class="ok"></div>
 
 <!-- ===== Statistics (live) ===== -->
 <fieldset><legend>Statistics</legend>
@@ -945,7 +980,7 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 </fieldset>
 
 <!-- ===== Settings form (everything down to Save is sent to /save) ===== -->
-<form method="POST" action="/save" onsubmit="return chk()">
+<form id="f" method="POST" action="/save" onsubmit="return chk()">
 <input type="hidden" name="keep" id="keep" value="">
 
 <fieldset><legend>Relay</legend>
@@ -988,8 +1023,8 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <div class="wheel" id="wOn" data-name="w_on" data-val="0"></div>
 <label>Off at</label>
 <div class="wheel" id="wOff" data-name="w_off" data-val="0"></div>
-<button type="button" class="alt" onclick="copyDay()">Copy these hours to all days</button>
-<small>Tap a day to edit it. Crossed-out days are off. An off time earlier than the on time runs past midnight into the next day. When off, the LED ring is dark and IR triggers are ignored.</small>
+<div class="center"><button type="button" class="alt" onclick="copyDay()">Copy these hours to all days</button></div>
+<small class="hint">Tap a day to edit it. Crossed-out days are off. An off time earlier than the on time runs past midnight into the next day. When off, the LED ring is dark and IR triggers are ignored.</small>
 <div id="act" class="note"></div>
 </fieldset>
 
@@ -1001,8 +1036,6 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <small>Changing it disconnects you, so rejoin the network with the new password. The network name is set in the web flasher.</small>
 </fieldset>
 
-<button type="submit">Save</button>
-<button type="button" class="alt" onclick="fetch('/test',{method:'POST'}).then(function(r){return r.text();}).then(msg)">Test trigger</button>
 </form>
 
 <!-- ===== Clock (applies immediately, separate from Save) ===== -->
@@ -1035,12 +1068,21 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <small>Use the app image (firmware.bin) built for this board ({{BOARD}}), not a merged or factory file. Settings and counts are kept, and the device restarts afterwards. Use a normal browser window for this, not the sign-in popup.</small>
 </fieldset>
 
+<!-- ===== Sticky Save / Test trigger bar. It sits outside the form so it can follow the
+     whole page; the Save button submits the form above through its form="f" attribute.
+     Status messages (Saved, errors, test results) appear here too. ===== -->
+<div class="actions">
+<div id="ok" class="ok"></div>
+<button type="submit" form="f">Save</button>
+<button type="button" class="alt" onclick="fetch('/test',{method:'POST'}).then(function(r){return r.text();}).then(msg)">Test trigger</button>
+</div>
+
 <script>
 /* ===== Helpers ===== */
 var IH = 36;   /* height of one time-picker row in px (matches the .it CSS) */
 function $(i) { return document.getElementById(i); }
 
-/* Show a message at the top of the page for 5 seconds */
+/* Show a message in the sticky bar for 5 seconds */
 function msg(t) {
   var o = $('ok');
   o.textContent = t;
@@ -1269,10 +1311,10 @@ function drawHist() {
            '"><title>' + ds.slice(4, 6) + '/' + ds.slice(6) + ': ' + bars[b].c + '</title></rect>';
     }
     var f0 = String(bars[0].k), f1 = String(bars[bars.length - 1].k);
-    s += '<line x1="0" y1="76.5" x2="300" y2="76.5" stroke="#444"/>';
-    s += '<text x="0" y="90" fill="#888" font-size="9">' + f0.slice(4, 6) + '/' + f0.slice(6) + '</text>';
-    s += '<text x="300" y="90" fill="#888" font-size="9" text-anchor="end">' + f1.slice(4, 6) + '/' + f1.slice(6) + '</text>';
-    s += '<text x="0" y="8" fill="#888" font-size="9">max ' + max + '</text></svg>';
+    s += '<line x1="0" y1="76.5" x2="300" y2="76.5" />';
+    s += '<text x="0" y="90" font-size="9">' + f0.slice(4, 6) + '/' + f0.slice(6) + '</text>';
+    s += '<text x="300" y="90" font-size="9" text-anchor="end">' + f1.slice(4, 6) + '/' + f1.slice(6) + '</text>';
+    s += '<text x="0" y="8" font-size="9">max ' + max + '</text></svg>';
     $('hist').innerHTML = s;
   }).catch(function () {});
 }
