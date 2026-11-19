@@ -159,6 +159,11 @@
 const char* DEFAULT_SSID = "IR-Trigger";
 const char* DEFAULT_PASS = "IRtrigger@1!";
 
+// The Wi-Fi radio turns off this long after power-up and stays off until the
+// device is powered off and on again. The relay, IR, LEDs and schedule keep
+// working. Set to 0 to keep Wi-Fi on all the time.
+const uint32_t WIFI_OFF_AFTER_MS = 10UL * 60UL * 1000UL;   // 10 minutes
+
 // Firmware version, shown on the settings page. Change it here for each release.
 const char* FW_VERSION = "V1.0.0";
 
@@ -290,6 +295,7 @@ uint8_t  lgtCount = 0;           // Lightning: steps left in this flash or gap
 // ---- Delayed actions (so the web reply goes out first) ----
 bool     rebootPending    = false;   // restart after a firmware update
 uint32_t rebootAt         = 0;
+bool     wifiOff          = false;   // Wi-Fi radio shut down after WIFI_OFF_AFTER_MS
 bool     apRestartPending = false;   // restart Wi-Fi after a password change
 uint32_t apRestartAt      = 0;
 
@@ -1079,7 +1085,7 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <input type="password" name="appass" id="pw1" autocomplete="new-password" maxlength="63">
 <label>Confirm new password</label>
 <input type="password" name="appass2" id="pw2" autocomplete="new-password" maxlength="63">
-<small>Changing it disconnects you, so rejoin the network with the new password. The network name is set in the web flasher.</small>
+<small>Changing it disconnects you, so rejoin the network with the new password. The network name is set in the web flasher. Wi-Fi turns itself off 10 minutes after power-up: cycle the power to turn it back on.</small>
 </fieldset>
 <fieldset><legend>Backup and restore</legend>
 <a class="lnk" href="/backup">Download settings backup</a>
@@ -1783,6 +1789,20 @@ void serviceDelayedActions(uint32_t now) {
   }
 }
 
+// Turn the Wi-Fi radio off once the device has been running for
+// WIFI_OFF_AFTER_MS. It stays off until the next power-up. Waits if a firmware
+// upload or a Wi-Fi restart is in progress so those aren't cut off.
+void serviceWifiTimeout(uint32_t now) {
+  if (wifiOff || WIFI_OFF_AFTER_MS == 0 || now < WIFI_OFF_AFTER_MS) return;
+  if (Update.isRunning() || rebootPending || apRestartPending) return;
+  wifiOff = true;
+  server.stop();
+  dns.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  Serial.println("Wi-Fi turned off (power-cycle to turn it back on)");
+}
+
 // Check for an IR code and trigger if it's allowed.
 // Ignored when: the code is corrupt or unknown, it's a "button held" repeat,
 // the relay is still holding (lockout), it's outside the schedule, or the
@@ -1867,11 +1887,14 @@ void serviceLeds(uint32_t now) {
 }
 
 void loop() {
-  dns.processNextRequest();     // captive portal
-  server.handleClient();        // settings page
+  if (!wifiOff) {
+    dns.processNextRequest();   // captive portal
+    server.handleClient();      // settings page
+  }
   uint32_t now = millis();
 
   serviceDelayedActions(now);
+  serviceWifiTimeout(now);
 
   // Clock, schedule and daily count, once per second
   if (now - lastTick >= 1000) {
