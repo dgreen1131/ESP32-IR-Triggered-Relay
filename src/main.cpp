@@ -241,6 +241,7 @@ struct Settings {
 // The Wi-Fi password is saved separately from the other settings.
 String apSsid = DEFAULT_SSID;
 String apPass = DEFAULT_PASS;
+String flashName = "";   // name from the devcfg partition (written by the web flasher), "" if none
 
 // Trigger colors converted to the ring's RGBW format (see applyColors()).
 uint32_t chase1 = 0, chase2 = 0;
@@ -477,6 +478,34 @@ void loadDeviceName() {
   memcpy(name, buf + 6, n);
   name[n] = 0;
   apSsid = name;
+  flashName = name;
+}
+
+// A name is 1 to 32 plain printable characters (this is the Wi-Fi network name).
+bool validDeviceName(const String &n) {
+  if (n.length() < 1 || n.length() > 32) return false;
+  for (unsigned i = 0; i < n.length(); i++) {
+    if (n[i] < 0x20 || n[i] > 0x7E) return false;
+  }
+  return true;
+}
+
+// A name changed on the settings page is saved in NVS and wins over the flasher's
+// name. It is saved together with the flasher name it replaced ("apbase"), so if
+// the device is flashed again with a different name, the new flasher name wins.
+void applySavedName() {
+  prefs.begin("irtrig", true);
+  String nm   = prefs.getString("apname", "");
+  String base = prefs.getString("apbase", "");
+  prefs.end();
+  if (validDeviceName(nm) && base == flashName) apSsid = nm;
+}
+
+void saveDeviceName() {
+  prefs.begin("irtrig", false);
+  prefs.putString("apname", apSsid);
+  prefs.putString("apbase", flashName);
+  prefs.end();
 }
 
 
@@ -928,7 +957,7 @@ h1{font-size:1.3rem;color:var(--accent-soft)}
 fieldset{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:14px 0;padding:12px}
 legend{color:var(--accent-soft);padding:0 6px}
 label{display:block;margin:10px 0 4px;font-size:.9rem;color:var(--muted)}
-input[type=number],input[type=date],input[type=password],select{width:100%;box-sizing:border-box;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:1rem}
+input[type=number],input[type=date],input[type=password],input[type=text],select{width:100%;box-sizing:border-box;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:1rem}
 input[type=date]{display:block;-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;min-height:2.6rem;text-align:center}
 input[type=date]::-webkit-date-and-time-value{text-align:center;margin:0 auto}
 input[type=date]::-webkit-datetime-edit{padding:0}
@@ -1070,6 +1099,12 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 
 <!-- ===== Tab 3: ESP Settings ===== -->
 <div class="tab" id="tab2">
+<fieldset><legend>Device name</legend>
+<label>Name (1 to 32 characters)</label>
+<input type="text" name="devname" id="dn" maxlength="32" value="{{DEVNAME}}" autocomplete="off" autocapitalize="off" spellcheck="false">
+<small>This is also the Wi-Fi network name. After you press Save, rejoin the network using the new name.</small>
+</fieldset>
+
 <fieldset id="clk"><legend>Date and time</legend>
 <div>Device time: <b id="now">-</b></div>
 <div class="note">{{RTCNOTE}}</div>
@@ -1085,7 +1120,7 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <input type="password" name="appass" id="pw1" autocomplete="new-password" maxlength="63">
 <label>Confirm new password</label>
 <input type="password" name="appass2" id="pw2" autocomplete="new-password" maxlength="63">
-<small>Changing it disconnects you, so rejoin the network with the new password. The network name is set in the web flasher. Wi-Fi turns itself off 10 minutes after power-up: cycle the power to turn it back on.</small>
+<small>Changing it disconnects you, so rejoin the network with the new password. Wi-Fi turns itself off 10 minutes after power-up: cycle the power to turn it back on.</small>
 </fieldset>
 <fieldset><legend>Backup and restore</legend>
 <a class="lnk" href="/backup">Download settings backup</a>
@@ -1339,9 +1374,13 @@ function uploadFw() {
 
 /* ===== Message after Save (the device redirects back with ?saved=1 etc.) ===== */
 var q = location.search;
-if (q.indexOf('pwerr') >= 0)     msg('Saved, but the password was not changed (8 to 63 characters, both fields must match).');
-else if (q.indexOf('pw=1') >= 0) msg('Saved. Wi-Fi password changed: rejoin the network with the new password.');
-else if (q.indexOf('saved') >= 0) msg('Saved.');
+var m = [];
+if (q.indexOf('pwerr') >= 0)  m.push('The password was not changed (8 to 63 characters, both fields must match).');
+if (q.indexOf('nmerr') >= 0)  m.push('The device name was not changed (1 to 32 plain characters).');
+if (q.indexOf('pw=1') >= 0)   m.push('Wi-Fi password changed.');
+if (q.indexOf('nm=1') >= 0)   m.push('Device name changed.');
+if (q.indexOf('pw=1') >= 0 || q.indexOf('nm=1') >= 0) m.push('Rejoin the network with the new details.');
+if (q.indexOf('saved') >= 0)  msg('Saved. ' + m.join(' '));
 
 /* ===== Live status, every second ===== */
 function poll() {
@@ -1435,6 +1474,11 @@ void handleRoot() {
   page.replace("{{DEN}}", String((unsigned)cfg.dayEn));
   page.replace("{{DON}}", joinU16(cfg.dayOn, 7));
   page.replace("{{DOFF}}", joinU16(cfg.dayOff, 7));
+
+  // Device name (escaped, since it goes inside an HTML attribute)
+  String dn = apSsid;
+  dn.replace("&", "&amp;"); dn.replace("\"", "&quot;"); dn.replace("<", "&lt;"); dn.replace(">", "&gt;");
+  page.replace("{{DEVNAME}}", dn);
 
   // Firmware
   page.replace("{{FW}}", FW_VERSION);
@@ -1531,6 +1575,24 @@ void handleSave() {
     }
   }
 
+  // ---- Device name (also the Wi-Fi network name) ----
+  bool nmChanged = false, nmErr = false;
+  if (server.hasArg("devname")) {
+    String nn = server.arg("devname");
+    nn.trim();
+    if (nn != apSsid) {
+      if (validDeviceName(nn)) {
+        apSsid = nn;
+        saveDeviceName();
+        nmChanged = true;
+        apRestartPending = true;
+        apRestartAt = millis() + 1500;   // let this reply go out before Wi-Fi restarts
+      } else {
+        nmErr = true;
+      }
+    }
+  }
+
   // ---- Apply and save ----
   applyColors();
   applyBrightness();
@@ -1539,7 +1601,12 @@ void handleSave() {
   tickClock();
 
   // Send the browser back to the page, which shows a "Saved" message.
-  server.sendHeader("Location", pwChanged ? "/?saved=1&pw=1" : (pwErr ? "/?saved=1&pwerr=1" : "/?saved=1"));
+  String loc = "/?saved=1";
+  if (pwChanged) loc += "&pw=1";
+  if (pwErr)     loc += "&pwerr=1";
+  if (nmChanged) loc += "&nm=1";
+  if (nmErr)     loc += "&nmerr=1";
+  server.sendHeader("Location", loc);
   server.send(303);
 }
 
@@ -1729,6 +1796,7 @@ void setup() {
   // Saved settings and device name
   loadSettings();
   loadDeviceName();
+  applySavedName();
   resetFx();
 
   // Real-time clock
