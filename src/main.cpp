@@ -159,8 +159,8 @@
 const char* DEFAULT_SSID = "IR-Trigger";
 const char* DEFAULT_PASS = "IRtrigger@1!";
 
-// Shown on the settings page so you can tell which build is installed.
-const char* FW_BUILD = BOARD_NAME ", " __DATE__ " " __TIME__;
+// Firmware version, shown on the settings page. Change it here for each release.
+const char* FW_VERSION = "V1.0.0";
 
 // ---- Relay -----------------------------------------------------------------
 // true  = relay closes when the pin goes HIGH (most modules)
@@ -880,7 +880,7 @@ void recordTrigger() {
 //  buttons live in a bar (.actions) that stays at the bottom of the screen.
 // ============================================================================
 static const char PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
-<html><head><meta charset="utf-8">
+<html data-theme="{{THEME}}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#08162b">
 <title>IR Trigger Setup</title>
@@ -901,6 +901,19 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
   --btn-alt:#1b3b63;     /* secondary buttons */
   --ok:#7fe3ff;          /* success and live readouts */
   --warn:#ffc15e;        /* notes that need attention */
+  --bar:rgba(8,22,43,.94); /* sticky bars */
+}
+/* Haunt mode: red theme */
+:root[data-theme=red]{
+  --bg:#2a0a0c; --panel:#3d1115; --field:#2e0b0f; --line:#8a2a30; --line-soft:#5c1c21;
+  --text:#ffecec; --muted:#e0a0a4; --accent:#ff6b6b; --accent-soft:#ffb3b3;
+  --btn:#d93636; --btn-alt:#5a1a1f; --ok:#ffd0a0; --bar:rgba(42,10,12,.94);
+}
+/* Any mode: gray theme */
+:root[data-theme=gray]{
+  --bg:#17191c; --panel:#22262b; --field:#1a1d21; --line:#4d545c; --line-soft:#363b41;
+  --text:#eef0f2; --muted:#a3abb4; --accent:#b9c2cc; --accent-soft:#d8dde2;
+  --btn:#6b7683; --btn-alt:#343a41; --ok:#d0d6dc; --bar:rgba(23,25,28,.94);
 }
 
 /* ---- Page and form controls ---- */
@@ -910,6 +923,9 @@ fieldset{background:var(--panel);border:1px solid var(--line);border-radius:10px
 legend{color:var(--accent-soft);padding:0 6px}
 label{display:block;margin:10px 0 4px;font-size:.9rem;color:var(--muted)}
 input[type=number],input[type=date],input[type=password],select{width:100%;box-sizing:border-box;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:1rem}
+input[type=date]{display:block;-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;min-height:2.6rem;text-align:center}
+input[type=date]::-webkit-date-and-time-value{text-align:center;margin:0 auto}
+input[type=date]::-webkit-datetime-edit{padding:0}
 input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 input[type=range]{width:100%;accent-color:var(--accent)}
 input[type=checkbox]{accent-color:var(--accent)}
@@ -927,10 +943,17 @@ a.lnk{color:var(--accent-soft)}
 .hint{display:block}
 
 /* ---- Save and Test trigger bar: stays at the bottom of the screen while you scroll ---- */
-.actions{position:sticky;bottom:0;z-index:10;display:flex;flex-wrap:wrap;gap:8px;margin:14px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(8,22,43,.94);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1px solid var(--line)}
+.actions{position:sticky;bottom:0;z-index:10;display:flex;flex-wrap:wrap;gap:8px;margin:14px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bar);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1px solid var(--line)}
 .actions button{flex:1;margin:0}
 .actions .ok{flex:0 0 100%;font-size:.9rem}
 .actions .ok:empty{display:none}
+
+/* ---- Tab bar ---- */
+.tabs{position:sticky;top:0;z-index:11;display:flex;gap:6px;margin:0 -16px;padding:8px 16px;background:var(--bar);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.tabs button{flex:1;margin:0;padding:10px 4px;font-size:.9rem;background:var(--btn-alt);color:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--line)}
+.tabs button.on{background:var(--btn);color:#fff;box-shadow:inset 0 0 0 1px var(--accent)}
+.tab{display:none}
+.tab.on{display:block}
 
 /* ---- Round color swatches ---- */
 input[type=color]{-webkit-appearance:none;appearance:none;width:48px;height:48px;border:2px solid var(--line);border-radius:50%;padding:0;background:none;overflow:hidden;cursor:pointer}
@@ -967,28 +990,48 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 </style></head><body>
 <h1>IR Trigger Setup</h1>
 
-<!-- ===== Statistics (live) ===== -->
-<fieldset><legend>Statistics</legend>
-<div class="stat"><span>All time count</span><b id="sa">-</b></div>
-<div class="stat"><span>Current season count (<span id="sn">-</span>)</span><b id="ss">-</b></div>
-<div class="stat"><span>Today's count</span><b id="sd">-</b></div>
-<label>Last used</label>
-<div id="st">waiting...</div>
-<label>Daily triggers, last 30 days</label>
-<div id="hist"></div>
-<a class="lnk" href="/history.csv">Download history (CSV)</a>
-</fieldset>
+<!-- ===== Tab bar ===== -->
+<div class="tabs">
+<button type="button" id="tb0" class="on" onclick="showTab(0)">Home</button>
+<button type="button" id="tb1" onclick="showTab(1)">Setup</button>
+<button type="button" id="tb2" onclick="showTab(2)">ESP Settings</button>
+</div>
 
-<!-- ===== Settings form (everything down to Save is sent to /save) ===== -->
+<!-- One form wraps every tab so Save sends all settings, whichever tab is showing.
+     The clock, backup and firmware controls have no names or use their own requests,
+     so they are not part of what Save sends. -->
 <form id="f" method="POST" action="/save" onsubmit="return chk()">
 <input type="hidden" name="keep" id="keep" value="">
 
+<!-- ===== Tab 1: Home ===== -->
+<div class="tab on" id="tab0">
+<fieldset><legend>Statistics</legend>
+<div class="stat"><span>All time count:</span><b id="sa">-</b></div>
+<div class="stat"><span>Current season count (<span id="sn">-</span>):</span><b id="ss">-</b></div>
+<div class="stat"><span>Today's count:</span><b id="sd">-</b></div>
+<label>Last used:</label>
+<div id="st">waiting...</div>
+<label>Daily triggers, last 30 days:</label>
+<div id="hist"></div>
+<a class="lnk" href="/history.csv">Download history (CSV)</a>
+</fieldset>
+</div>
+
+<!-- ===== Tab 2: Setup ===== -->
+<div class="tab" id="tab1">
+<fieldset><legend>IR Mode</legend>
+<select name="mode" onchange="applyTheme(this.value)">
+<option value="0"{{M0}}>Any</option>
+<option value="1"{{M1}}>Haunt</option>
+<option value="2"{{M2}}>Winterfest</option>
+</select>
+<small>Any: every IR code triggers. Haunt: only Haunt codes. Winterfest: only Winterfest codes. Switching to Haunt or Winterfest loads that mode's default colors and effects.</small>
+</fieldset>
 <fieldset><legend>Relay</legend>
 <label>Hold time (ms, 50 to 60000)</label>
 <input type="number" name="hold" min="50" max="60000" value="{{HOLD}}">
 <small>Also the lockout time and how long the LED effect runs after a trigger.</small>
 </fieldset>
-
 <fieldset><legend>LEDs</legend>
 <div class="row">
 <div><label>Idle</label><input type="color" name="idle" value="{{IDLE}}"></div>
@@ -1005,16 +1048,6 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <label>Brightness: <span id="bv">{{BRIGHT}}%</span></label>
 <input type="range" name="bright" min="1" max="100" value="{{BRIGHT}}" oninput="document.getElementById('bv').textContent=this.value+'%'">
 </fieldset>
-
-<fieldset><legend>IR Mode</legend>
-<select name="mode">
-<option value="0"{{M0}}>Any</option>
-<option value="1"{{M1}}>Haunt</option>
-<option value="2"{{M2}}>Winterfest</option>
-</select>
-<small>Any: every IR code triggers. Haunt: only address 0x424B. Winterfest: only address 0x0000. Switching to Haunt or Winterfest loads that mode's default colors and effects.</small>
-</fieldset>
-
 <fieldset><legend>Schedule</legend>
 <label class="chk"><input type="checkbox" name="sched" value="1" {{SCHED}}> Use weekly schedule</label>
 <div class="days" id="days"></div>
@@ -1027,18 +1060,10 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <small class="hint">Tap a day to edit it. Crossed-out days are off. An off time earlier than the on time runs past midnight into the next day. When off, the LED ring is dark and IR triggers are ignored.</small>
 <div id="act" class="note"></div>
 </fieldset>
+</div>
 
-<fieldset><legend>Wi-Fi</legend>
-<label>New password (8 to 63 characters, leave blank to keep the current one)</label>
-<input type="password" name="appass" id="pw1" autocomplete="new-password" maxlength="63">
-<label>Confirm new password</label>
-<input type="password" name="appass2" id="pw2" autocomplete="new-password" maxlength="63">
-<small>Changing it disconnects you, so rejoin the network with the new password. The network name is set in the web flasher.</small>
-</fieldset>
-
-</form>
-
-<!-- ===== Clock (applies immediately, separate from Save) ===== -->
+<!-- ===== Tab 3: ESP Settings ===== -->
+<div class="tab" id="tab2">
 <fieldset id="clk"><legend>Date and time</legend>
 <div>Device time: <b id="now">-</b></div>
 <div class="note">{{RTCNOTE}}</div>
@@ -1049,24 +1074,30 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <button type="button" onclick="setClock()">Set clock</button>
 <button type="button" class="alt" onclick="useDev()">Use this device's time</button>
 </fieldset>
-
-<!-- ===== Backup and restore ===== -->
+<fieldset><legend>Wi-Fi password</legend>
+<label>New password (8 to 63 characters, leave blank to keep the current one)</label>
+<input type="password" name="appass" id="pw1" autocomplete="new-password" maxlength="63">
+<label>Confirm new password</label>
+<input type="password" name="appass2" id="pw2" autocomplete="new-password" maxlength="63">
+<small>Changing it disconnects you, so rejoin the network with the new password. The network name is set in the web flasher.</small>
+</fieldset>
 <fieldset><legend>Backup and restore</legend>
 <a class="lnk" href="/backup">Download settings backup</a>
 <label>Restore from a backup file</label>
 <input type="file" accept=".json,application/json" onchange="restoreFile(this)">
 <small>Loads the file into the settings above, then press Save to apply it. The Wi-Fi password, network name, clock and statistics are not included.</small>
 </fieldset>
-
-<!-- ===== Firmware update ===== -->
 <fieldset><legend>Firmware update</legend>
-<div>Current build: <b>{{FW}}</b></div>
+<div>Current version: <b>{{FW}}</b></div>
 <label>Choose firmware.bin</label>
 <input type="file" id="fw" accept=".bin">
 <button type="button" onclick="uploadFw()">Upload and install</button>
 <div id="fwst" class="note"></div>
 <small>Use the app image (firmware.bin) built for this board ({{BOARD}}), not a merged or factory file. Settings and counts are kept, and the device restarts afterwards. Use a normal browser window for this, not the sign-in popup.</small>
 </fieldset>
+</div>
+
+</form>
 
 <!-- ===== Sticky Save / Test trigger bar. It sits outside the form so it can follow the
      whole page; the Save button submits the form above through its form="f" attribute.
@@ -1087,6 +1118,32 @@ function msg(t) {
   var o = $('ok');
   o.textContent = t;
   setTimeout(function () { if (o.textContent === t) o.textContent = ''; }, 5000);
+}
+
+/* ===== Tabs =====
+   Wheels inside a hidden tab can't be scrolled, so each wheel is set again to
+   its stored value whenever its tab is shown. */
+var loading = false;  /* true while wheels are being moved, so they don't overwrite the schedule */
+function showTab(n) {
+  for (var i = 0; i < 3; i++) {
+    $('tab' + i).className = 'tab' + (i === n ? ' on' : '');
+    $('tb' + i).className = (i === n ? 'on' : '');
+  }
+  loading = true;
+  var w = $('tab' + n).querySelectorAll('.wheel');
+  for (var k = 0; k < w.length; k++) w[k].setVal(parseInt(w[k]._hid.value, 10) || 0);
+  setTimeout(function () { loading = false; }, 250);
+  try { sessionStorage.setItem('tab', n); } catch (e) {}
+  window.scrollTo(0, 0);
+}
+
+/* ===== Color theme: gray = Any, red = Haunt, blue = Winterfest ===== */
+var THEMES = ['gray', 'red', 'blue'];
+var THEME_BG = ['#17191c', '#2a0a0c', '#08162b'];
+function applyTheme(m) {
+  m = parseInt(m, 10); if (!(m >= 0 && m <= 2)) m = 0;
+  document.documentElement.setAttribute('data-theme', THEMES[m]);
+  var t = document.querySelector('meta[name=theme-color]'); if (t) t.setAttribute('content', THEME_BG[m]);
 }
 
 /* ===== Scroll-wheel time picker =====
@@ -1126,6 +1183,7 @@ function makeWheel(el) {
   }
   H = mkCol(hrs, upd); M = mkCol(mins, upd); A = mkCol(['AM', 'PM'], upd);
   el.appendChild(H); el.appendChild(M); el.appendChild(A); el.appendChild(hid);
+  el._hid = hid;
   el.setVal = function (v) {
     var h24 = Math.floor(v / 60), m = v % 60, a = h24 >= 12 ? 1 : 0, h = h24 % 12;
     if (h === 0) h = 12;
@@ -1144,7 +1202,6 @@ var DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 var DFULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 var SCH = { en: {{DEN}}, on: [{{DON}}], off: [{{DOFF}}] };
 var sel = 0;          /* day being edited */
-var loading = false;  /* true while the wheels move to a new day, so they don't overwrite it */
 
 function drawDays() {
   var h = '';
@@ -1188,6 +1245,12 @@ function syncSched() {
   for (var d = 0; d < 7; d++) { hidf('don' + d, SCH.on[d]); hidf('doff' + d, SCH.off[d]); }
 }
 pickDay(new Date().getDay());   /* start on today's day */
+
+/* Reopen the tab you were on (e.g. after Save reloads the page) */
+var t0 = 0;
+try { t0 = parseInt(sessionStorage.getItem('tab'), 10) || 0; } catch (e) {}
+showTab(t0 > 2 ? 0 : t0);
+applyTheme(document.forms[0].elements.mode.value);
 
 /* ===== Save: copy the schedule into the form and check the password ===== */
 function chk() {
@@ -1236,7 +1299,7 @@ function restoreFile(inp) {
 
       var F = document.forms[0].elements;
       F.hold.value = hold; F.step.value = step; F.bright.value = bright; $('bv').textContent = bright + '%';
-      F.mode.value = mode; F.ifx.value = ifx; F.tfx.value = tfx;
+      F.mode.value = mode; applyTheme(mode); F.ifx.value = ifx; F.tfx.value = tfx;
       F.idle.value = idle; F.c1.value = c1; F.c2.value = c2;
       F.sched.checked = !!j.sched;
       SCH.en = den; SCH.on = on; SCH.off = off; pickDay(sel);
@@ -1353,6 +1416,9 @@ void handleRoot() {
   page.replace("{{IFXOPTS}}", fxOptions(IDLE_FX_NAMES, IFX_COUNT, cfg.idleFx));
   page.replace("{{TFXOPTS}}", fxOptions(TRIG_FX_NAMES, TFX_COUNT, cfg.trigFx));
 
+  // Color theme follows the IR mode: Any = gray, Haunt = red, Winterfest = blue
+  page.replace("{{THEME}}", cfg.irMode == MODE_HAUNT ? "red" : cfg.irMode == MODE_WINTER ? "blue" : "gray");
+
   // IR mode
   page.replace("{{M0}}", cfg.irMode == MODE_ANY    ? " selected" : "");
   page.replace("{{M1}}", cfg.irMode == MODE_HAUNT  ? " selected" : "");
@@ -1365,7 +1431,7 @@ void handleRoot() {
   page.replace("{{DOFF}}", joinU16(cfg.dayOff, 7));
 
   // Firmware
-  page.replace("{{FW}}", FW_BUILD);
+  page.replace("{{FW}}", FW_VERSION);
   page.replace("{{BOARD}}", BOARD_NAME);
 
   // Clock
@@ -1695,7 +1761,7 @@ void setup() {
   server.begin();
 
   Serial.printf("AP \"%s\" up, settings page at http://%s/  (%s)\n",
-                apSsid.c_str(), WiFi.softAPIP().toString().c_str(), FW_BUILD);
+                apSsid.c_str(), WiFi.softAPIP().toString().c_str(), FW_VERSION);
 }
 
 
