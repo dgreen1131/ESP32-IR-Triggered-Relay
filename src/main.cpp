@@ -1117,7 +1117,7 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <div class="tab" id="tab2">
 <fieldset><legend>Device name</legend>
 <label>Name (1 to 32 characters)</label>
-<input type="text" name="devname" id="dn" maxlength="32" value="{{DEVNAME}}" autocomplete="off" autocapitalize="off" spellcheck="false">
+<input type="text" name="devname" id="dn" maxlength="32" value="{{DEVNAME}}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" data-lpignore="true" data-1p-ignore="true" data-form-type="other" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">
 <small>This is also the Wi-Fi network name. After you press Save, rejoin the network using the new name.</small>
 </fieldset>
 
