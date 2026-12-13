@@ -174,6 +174,9 @@ const bool RELAY_ACTIVE_HIGH = true;
 
 // ---- LED ring --------------------------------------------------------------
 const uint16_t NUM_LEDS = 24;         // pixels in the ring
+// The settings slider shows 1-100%, but 100% on the slider is only this much real
+// brightness (the slider is scaled), which keeps the current draw down.
+const uint8_t  MAX_BRIGHT_PCT = 15;
 
 // Ring type. WS2812 / WS2812B rings have only red, green and blue per pixel
 // (color order GRB). SK6812 RGBW rings add a dedicated white LED (order GRBW).
@@ -237,7 +240,7 @@ struct Settings {
   uint32_t chase1RGB  = 0x0000FF;   // trigger color 1
   uint32_t chase2RGB  = 0xFFFFFF;   // trigger color 2
   uint16_t stepMs     = 60;         // trigger effect speed: ms per step (lower = faster)
-  uint8_t  brightPct  = 31;         // overall LED brightness, percent
+  uint8_t  brightPct  = 100;        // overall LED brightness, percent
   uint8_t  irMode     = MODE_ANY;
   uint8_t  idleFx     = IFX_PULSE;
   uint8_t  trigFx     = TFX_CHASE;
@@ -384,7 +387,9 @@ void resetFx() {
 
 // Apply the brightness setting (percent) to the ring and redraw right away.
 void applyBrightness() {
-  ring.setBrightness((uint8_t)((uint16_t)cfg.brightPct * 255 / 100));
+  // Slider percent -> real brightness, scaled so 100% = MAX_BRIGHT_PCT (never fully off)
+  uint32_t level = (uint32_t)cfg.brightPct * MAX_BRIGHT_PCT * 255 / 10000;
+  ring.setBrightness((uint8_t)(level < 1 ? 1 : level));
   lastStep = 0;
   lastIdleFrame = 0;
 }
@@ -543,7 +548,8 @@ void loadSettings() {
   cfg.chase1RGB = prefs.getUInt("c1", 0x0000FF);
   cfg.chase2RGB = prefs.getUInt("c2", 0xFFFFFF);
   cfg.stepMs    = prefs.getUShort("step", 60);
-  cfg.brightPct = prefs.getUChar("bright", 31);
+  cfg.brightPct = prefs.getUChar("bright", 100);
+  if (cfg.brightPct < 1 || cfg.brightPct > 100) cfg.brightPct = 100;
   cfg.irMode    = prefs.getUChar("mode", MODE_ANY);
   cfg.idleFx    = prefs.getUChar("ifx", IFX_PULSE);
   cfg.trigFx    = prefs.getUChar("tfx", TFX_CHASE);
