@@ -1,7 +1,7 @@
 /*
  * ============================================================================
  *  IR TRIGGER
- *  IR-activated contact closure with an RGBW LED ring and a phone setup page
+ *  IR-activated contact closure with a NeoPixel LED ring and a phone setup page
  * ============================================================================
  *
  *  WHAT IT DOES
@@ -11,7 +11,7 @@
  *
  *    1. Closes the relay (a dry contact closure for show control, a prop
  *       controller, etc.) for the "hold time".
- *    2. Plays a trigger light effect on the 24-pixel RGBW NeoPixel ring.
+ *    2. Plays a trigger light effect on the 24-pixel NeoPixel ring.
  *    3. Ignores any more IR until the hold time is over (the lockout).
  *    4. Counts the trigger (all-time, this season, today).
  *
@@ -174,6 +174,11 @@ const bool RELAY_ACTIVE_HIGH = true;
 
 // ---- LED ring --------------------------------------------------------------
 const uint16_t NUM_LEDS = 24;         // pixels in the ring
+
+// Ring type. WS2812 / WS2812B rings have only red, green and blue per pixel
+// (color order GRB). SK6812 RGBW rings add a dedicated white LED (order GRBW).
+// Set to 1 only if your ring has the extra white LED.
+#define RING_HAS_WHITE 0
 const uint8_t  SEG_LEN  = 4;          // pixels per color block in the Chase effect
 
 // Idle glow limits (0-255, applied before the overall brightness setting)
@@ -210,7 +215,11 @@ const Preset PRESET_WINTER = { 0x0000FF, 0xFF0000, 0xFFFFFF, IFX_SPARKLE, TFX_CH
 // ============================================================================
 //  4. HARDWARE AND SERVER OBJECTS
 // ============================================================================
+#if RING_HAS_WHITE
 Adafruit_NeoPixel ring(NUM_LEDS, LED_PIN, NEO_GRBW + NEO_KHZ800);
+#else
+Adafruit_NeoPixel ring(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
+#endif
 WebServer   server(80);
 DNSServer   dns;
 Preferences prefs;
@@ -319,15 +328,18 @@ void setRelay(bool on) {
 }
 
 // Convert 0xRRGGBB to the ring's RGBW format, optionally dimmed (scale 0-255).
-// The white shared by R, G and B moves to the dedicated white LED, so pure
+// On RGBW rings (RING_HAS_WHITE 1) the white shared by R, G and B moves to the white LED, so pure
 // white lights only the W channel.
 uint32_t toRGBW(uint32_t rgb, uint8_t scale = 255) {
   uint8_t r = (rgb >> 16) & 0xFF;
   uint8_t g = (rgb >> 8) & 0xFF;
   uint8_t b = rgb & 0xFF;
-  uint8_t w = r < g ? r : g;
+  uint8_t w = 0;
+#if RING_HAS_WHITE
+  w = r < g ? r : g;
   if (b < w) w = b;
   r -= w; g -= w; b -= w;
+#endif
   if (scale != 255) {
     r = (uint16_t)r * scale / 255;
     g = (uint16_t)g * scale / 255;
@@ -756,7 +768,12 @@ void drawIdleSparkle() {
 
   for (uint16_t i = 0; i < NUM_LEDS; i++) {
     uint8_t white = (uint16_t)fxLvl[i] * 150 / 255;
-    ring.setPixelColor(i, addColors(baseColor, Adafruit_NeoPixel::Color(0, 0, 0, white)));
+#if RING_HAS_WHITE
+    uint32_t twinkle = Adafruit_NeoPixel::Color(0, 0, 0, white);
+#else
+    uint32_t twinkle = Adafruit_NeoPixel::Color(white, white, white, 0);   // no white LED: mix white from R, G, B
+#endif
+    ring.setPixelColor(i, addColors(baseColor, twinkle));
   }
   ring.show();
 }
@@ -1073,7 +1090,6 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:50%}
 <div><label>Color 1</label><input type="color" name="c1" value="{{C1}}"></div>
 <div><label>Color 2</label><input type="color" name="c2" value="{{C2}}"></div>
 </div>
-<small>Pure white uses the ring's dedicated white LED.</small>
 <label>Idle effect</label>
 <select name="ifx">{{IFXOPTS}}</select>
 <label>Trigger effect (uses colors 1 and 2)</label>

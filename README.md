@@ -2,7 +2,7 @@
 
 Guests buy light-up toys that send an IR signal. Point one at an activation in the park, and it reacts: lights, a prop moves, an effect plays.
 
-IR Trigger is the receiving end of that interaction. The ESP32 IR reciever watches for the toy's IR signal and closes a relay (a contact closure) that can start almost anything: a show controller, a prop, or an audio player. An RGBW LED ring on the box shows guests where to aim, and it plays an effect when they hit it.
+IR Trigger is the receiving end of that interaction. The ESP32 IR reciever watches for the toy's IR signal and closes a relay (a contact closure) that can start almost anything: a show controller, a prop, or an audio player. A NeoPixel LED ring on the box shows guests where to aim, and it plays an effect when they hit it.
 
 The goal is to make these touchpoints **cheap, easy and fast to deploy**:
 
@@ -48,7 +48,7 @@ The season count starts over when you switch between Haunt and Winterfest, so ea
 | ESP32-WROOM-32E or ESP32-S3-WROOM-1 dev board | The controller; runs the Wi-Fi and the settings page |
 | IR receiver module                  | Picks up the toy's IR signal                         |
 | Relay module                        | The contact closure output                           |
-| 24-pixel RGBW NeoPixel ring         | Idle glow and trigger effects                        |
+| 24-pixel NeoPixel ring (WS2812)    | Idle glow and trigger effects                        |
 | DS3231 real-time clock + coin cell  | Keeps time through power loss                        |
 | ~330 Ω resistor                     | In series with the ring's data line                  |
 
@@ -64,7 +64,7 @@ The season count starts over when you switch between Haunt and Winterfest, so ea
                        │                     │           COM / NO ──▶ show control,
   DS3231 RTC           │                     │                        prop or effect input
     SDA ◀─────────────▶│ GPIO 21            │
-    SCL ◀──────────────│ GPIO 22             │          NeoPixel ring (24 RGBW)
+    SCL ◀──────────────│ GPIO 22             │          NeoPixel ring (24 WS2812)
     VCC ───────────────│ 3V3         GPIO 25 │──[330Ω]─▶ DIN
     GND ───────────────│ GND              5V │────────── 5V
                        │                 GND │────────── GND
